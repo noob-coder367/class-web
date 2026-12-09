@@ -1,17 +1,18 @@
 # Delivery outcomes
 
 ## Responsive AI chat workspace UI
-- [ ] Bố cục ứng dụng chat responsive với sidebar và khu vực hội thoại chính.
-- [ ] Thiết kế visual đen, trắng và cam với phong cách hiện đại, tương phản cao và các hiệu ứng hover/focus mượt.
+- [x] Bố cục ứng dụng chat responsive với sidebar và khu vực hội thoại chính.
+- [x] Thiết kế visual đen, trắng và cam với phong cách hiện đại, tương phản cao và các hiệu ứng hover/focus mượt.
 
-## Conversation browsing
-- [ ] Danh sách cuộc trò chuyện giả lập với trạng thái đang chọn và tìm kiếm trực quan.
-- [ ] Có thể mở cuộc trò chuyện, tạo cuộc trò chuyện mới và lọc danh sách theo từ khóa.
+## Gemini chat integration
+- [x] Gửi tin nhắn tới backend server-side và nhận phản hồi thật từ Gemini qua `GEMINI_API_KEY`.
+- [x] Hỗ trợ hội thoại nhiều lượt, trạng thái đang suy nghĩ, Enter để gửi và Shift + Enter để xuống dòng.
+- [x] Tự động cuộn tới tin nhắn mới nhất và chặn gửi trùng trong lúc đang xử lý.
+- [x] Render Markdown/GFM gồm đoạn văn, danh sách, link và code block.
+- [x] Xử lý tin nhắn rỗng, lỗi mạng, lỗi AI và rate limit với thông báo an toàn.
+- [x] Cho phép bắt đầu cuộc trò chuyện mới.
 
-## Chat interaction prototype
-- [ ] Màn hình chat hiển thị tin nhắn người dùng và trợ lý AI với trạng thái đang suy nghĩ giả lập.
-- [ ] Composer nhập tin nhắn với nút gửi, nút đính kèm và các trạng thái tương tác frontend.
-- [ ] Các prompt gợi ý có thể được chọn để điền nhanh vào composer.
-
-## Scope boundary
-- [ ] Chỉ triển khai giao diện frontend với dữ liệu giả lập; chưa kết nối AI, backend hoặc cơ sở dữ liệu.
+## Security boundary
+- [x] API key chỉ tồn tại ở backend/Render, không nằm trong frontend bundle hoặc Git.
+- [x] Backend giới hạn độ dài tin nhắn, số lượng lịch sử và tần suất request.
+- [x] Loại bỏ lời chào hardcode dùng tên cá nhân khỏi giao diện.
