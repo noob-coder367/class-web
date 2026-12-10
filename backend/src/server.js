@@ -96,13 +96,6 @@ app.post('/api/live-token', async (request, response) => {
         newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
         liveConnectConstraints: {
           model: `models/${model}`,
-          config: {
-            responseModalities: ['AUDIO'],
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
-          },
         },
       }),
       signal: AbortSignal.timeout(12_000),
