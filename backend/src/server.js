@@ -101,6 +101,7 @@ app.post('/api/live-token', async (request, response) => {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
           },
         },
       }),
