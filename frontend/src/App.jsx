@@ -170,7 +170,7 @@ function App() {
               speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
             },
             systemInstruction: {
-              parts: [{ text: 'You are arc, a helpful voice assistant. Speak naturally in the language the user uses, especially Vietnamese. Keep spoken answers clear and concise. Never guess the visitor’s name.' }],
+              parts: [{ text: 'You are arc, a helpful voice assistant inside a modern class website. Speak naturally and warmly in the language the user uses, including Vietnamese. Keep spoken answers clear and reasonably concise. Do not use Markdown in spoken replies. Never guess or use a personal name for the visitor.' }],
             },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
@@ -197,7 +197,7 @@ function App() {
             silentGain.connect(currentContext.destination);
             voiceSourceRef.current = source; voiceProcessorRef.current = processor; voiceAnalyserRef.current = analyser;
             processor.onaudioprocess = (audioEvent) => {
-              if (!voiceReadyRef.current || voiceMuted || socket.readyState !== WebSocket.OPEN) return;
+              if (!voiceReadyRef.current || voiceStreamRef.current?.getAudioTracks().some((track) => !track.enabled) || socket.readyState !== WebSocket.OPEN) return;
               const data = downsampleToPcm16Base64(audioEvent.inputBuffer.getChannelData(0), currentContext.sampleRate);
               socket.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data } } }));
             };
@@ -272,7 +272,11 @@ function App() {
   };
 
   const toggleVoiceMute = () => {
-    setVoiceMuted((muted) => !muted);
+    setVoiceMuted((muted) => {
+      const nextMuted = !muted;
+      voiceStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
+      return nextMuted;
+    });
   };
 
     const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation';
