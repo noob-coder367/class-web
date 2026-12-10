@@ -240,12 +240,12 @@ function App() {
                 player.start(startAt);
                 voiceNextPlayRef.current = startAt + buffer.duration;
                 voicePlaybackRef.current.add(player);
-                player.onended = () => voicePlaybackRef.current.delete(player);
+                player.onended = () => { voicePlaybackRef.current.delete(player); if (voicePlaybackRef.current.size === 0) setVoiceStatus('listening'); };
                 setVoiceStatus('speaking');
               }
             }
           }
-          if (content?.turnComplete && voiceReadyRef.current) setVoiceStatus('listening');
+          if (content?.turnComplete && voiceReadyRef.current && voicePlaybackRef.current.size === 0) setVoiceStatus('listening');
         } catch (error) {
           console.error('voice_message_parse_failed', error);
         }
