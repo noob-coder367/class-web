@@ -54,8 +54,41 @@ function ChatMessage({ message }) {
 function TypingIndicator() { return <article className="message-row message-assistant typing-row"><Avatar role="assistant" /><div className="message-content"><div className="message-meta"><strong>arc</strong><span className="thinking-label"><span className="typing-dots"><i /><i /><i /></span> Thinking</span></div><div className="typing-line" /></div></article>; }
 function EmptyState({ onSuggestion }) { return <div className="empty-state"><div className="empty-orb"><BrandMark /></div><p className="eyebrow">AI workspace</p><h1>How can I help<br /><em>you today?</em></h1><p className="empty-description">Ask a question, shape an idea, or bring a half-finished thought. Start anywhere and we will work through it together.</p><div className="suggestion-grid">{promptSuggestions.map((suggestion) => <button key={suggestion} onClick={() => onSuggestion(suggestion)}><span>{suggestion}</span><Icon name="arrowUp" size={15} /></button>)}</div></div>; }
 
+
+function downsampleToPcm16Base64(float32, inputRate) {
+  const ratio = inputRate / 16000;
+  const outputLength = Math.floor(float32.length / ratio);
+  const buffer = new ArrayBuffer(outputLength * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < outputLength; i += 1) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(Math.floor((i + 1) * ratio), float32.length);
+    let sum = 0;
+    for (let j = start; j < end; j += 1) sum += float32[j];
+    const sample = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
+    view.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function pcm16Base64ToFloat32(base64) {
+  const binary = atob(base64);
+  const samples = new Float32Array(Math.floor(binary.length / 2));
+  for (let i = 0; i < samples.length; i += 1) {
+    let value = binary.charCodeAt(i * 2) | (binary.charCodeAt(i * 2 + 1) << 8);
+    if (value >= 0x8000) value -= 0x10000;
+    samples[i] = value / (value < 0 ? 0x8000 : 0x7fff);
+  }
+  return samples;
+}
+
 function App() {
   const [activeId, setActiveId] = useState(null); const [query, setQuery] = useState(''); const [draft, setDraft] = useState(''); const [mobileOpen, setMobileOpen] = useState(false); const [thinking, setThinking] = useState(false); const [messagesByThread, setMessagesByThread] = useState({});
+  const [voiceOpen, setVoiceOpen] = useState(false); const [voiceStatus, setVoiceStatus] = useState('idle'); const [voiceLevel, setVoiceLevel] = useState(0); const [voiceTranscript, setVoiceTranscript] = useState(''); const [voiceError, setVoiceError] = useState(''); const [voiceMuted, setVoiceMuted] = useState(false);
+  const voiceSocketRef = useRef(null); const voiceStreamRef = useRef(null); const voiceContextRef = useRef(null); const voiceProcessorRef = useRef(null); const voiceSourceRef = useRef(null); const voiceAnalyserRef = useRef(null); const voiceFrameRef = useRef(null); const voiceReadyRef = useRef(false); const voiceStoppingRef = useRef(false); const voicePlaybackRef = useRef(new Set()); const voiceNextPlayRef = useRef(0);
   const endRef = useRef(null); const currentMessages = activeId ? (messagesByThread[activeId] || []) : []; const activeThread = threads.find((thread) => thread.id === activeId);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [currentMessages.length, thinking]);
   const submitMessage = async (value = draft) => {
@@ -70,7 +103,197 @@ function App() {
       const assistantMessage = { id: Date.now() + 1, role: 'assistant', time: 'Just now', error: true, content: error.message || 'The AI service is unavailable right now.' }; setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || outgoingMessages), assistantMessage] }));
     } finally { setThinking(false); }
   };
-  const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation';
-  return <div className="app-shell"><Sidebar activeId={activeId} onSelect={selectThread} query={query} setQuery={setQuery} onNewChat={startNewChat} isOpen={mobileOpen} onClose={() => setMobileOpen(false)} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">Conversation</span><div className="context-title"><span className="status-pip" />{title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div><footer className="composer-area"><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Voice input" type="button"><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><span className="model-label"><span className="model-dot" /> Gemini <Icon name="chevron" size={12} /></span></div></div></footer></main></div>;
+
+  const cleanupVoiceResources = () => {
+    voiceReadyRef.current = false;
+    if (voiceFrameRef.current) cancelAnimationFrame(voiceFrameRef.current);
+    voiceFrameRef.current = null;
+    if (voiceProcessorRef.current) { voiceProcessorRef.current.onaudioprocess = null; voiceProcessorRef.current.disconnect(); }
+    if (voiceSourceRef.current) voiceSourceRef.current.disconnect();
+    if (voiceStreamRef.current) voiceStreamRef.current.getTracks().forEach((track) => track.stop());
+    voicePlaybackRef.current.forEach((node) => { try { node.stop(); } catch {} });
+    voicePlaybackRef.current.clear();
+    const context = voiceContextRef.current;
+    voiceContextRef.current = null;
+    if (context && context.state !== 'closed') context.close().catch(() => {});
+    voiceProcessorRef.current = null; voiceSourceRef.current = null; voiceAnalyserRef.current = null; voiceStreamRef.current = null;
+    voiceNextPlayRef.current = 0;
+    setVoiceLevel(0);
+  };
+
+  const stopVoiceSession = () => {
+    voiceStoppingRef.current = true;
+    const socket = voiceSocketRef.current;
+    voiceSocketRef.current = null;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      try { socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch {}
+      socket.close(1000, 'User ended voice session');
+    } else if (socket && socket.readyState === WebSocket.CONNECTING) socket.close();
+    cleanupVoiceResources();
+    setVoiceStatus('idle');
+    setVoiceOpen(false);
+    setVoiceMuted(false);
+  };
+
+  const startVoiceSession = async () => {
+    if (voiceStatus === 'connecting' || voiceStatus === 'listening' || voiceStatus === 'speaking') return;
+    voiceStoppingRef.current = false;
+    setVoiceOpen(true); setVoiceStatus('connecting'); setVoiceError(''); setVoiceTranscript(''); setVoiceMuted(false);
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access requires HTTPS and a supported browser.');
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) throw new Error('This browser does not support live audio.');
+      const audioContext = new AudioContextClass();
+      voiceContextRef.current = audioContext;
+      await audioContext.resume();
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      voiceStreamRef.current = stream;
+
+      const tokenResponse = await fetch(`${API_URL}/api/live-token`, { method: 'POST' });
+      const tokenPayload = await tokenResponse.json().catch(() => ({}));
+      if (!tokenResponse.ok || !tokenPayload.token) throw new Error(tokenPayload.error || 'Could not authorize voice mode.');
+
+      const socketUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenPayload.token)}`;
+      const socket = new WebSocket(socketUrl);
+      voiceSocketRef.current = socket;
+
+      socket.onopen = () => {
+        socket.send(JSON.stringify({
+          setup: {
+            model: `models/${tokenPayload.model}`,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
+            },
+            systemInstruction: {
+              parts: [{ text: 'You are arc, a helpful voice assistant. Speak naturally in the language the user uses, especially Vietnamese. Keep spoken answers clear and concise. Never guess the visitor’s name.' }],
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+          },
+        }));
+      };
+
+      socket.onmessage = async (event) => {
+        try {
+          const raw = event.data instanceof Blob ? await event.data.text() : event.data;
+          const message = JSON.parse(raw);
+          if (message.setupComplete) {
+            const currentContext = voiceContextRef.current;
+            if (!currentContext || voiceStoppingRef.current) return;
+            const source = currentContext.createMediaStreamSource(voiceStreamRef.current);
+            const processor = currentContext.createScriptProcessor(4096, 1, 1);
+            const analyser = currentContext.createAnalyser();
+            analyser.fftSize = 256;
+            const silentGain = currentContext.createGain();
+            silentGain.gain.value = 0;
+            source.connect(analyser);
+            source.connect(processor);
+            processor.connect(silentGain);
+            silentGain.connect(currentContext.destination);
+            voiceSourceRef.current = source; voiceProcessorRef.current = processor; voiceAnalyserRef.current = analyser;
+            processor.onaudioprocess = (audioEvent) => {
+              if (!voiceReadyRef.current || voiceMuted || socket.readyState !== WebSocket.OPEN) return;
+              const data = downsampleToPcm16Base64(audioEvent.inputBuffer.getChannelData(0), currentContext.sampleRate);
+              socket.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data } } }));
+            };
+            voiceReadyRef.current = true;
+            setVoiceStatus('listening');
+            const samples = new Uint8Array(analyser.fftSize);
+            const animate = () => {
+              if (!voiceAnalyserRef.current) return;
+              analyser.getByteTimeDomainData(samples);
+              let sum = 0;
+              for (let i = 0; i < samples.length; i += 1) { const value = (samples[i] - 128) / 128; sum += value * value; }
+              setVoiceLevel(Math.min(1, Math.sqrt(sum / samples.length) * 4));
+              voiceFrameRef.current = requestAnimationFrame(animate);
+            };
+            animate();
+            return;
+          }
+
+          const content = message.serverContent;
+          if (content?.interrupted) {
+            voicePlaybackRef.current.forEach((node) => { try { node.stop(); } catch {} });
+            voicePlaybackRef.current.clear();
+            voiceNextPlayRef.current = voiceContextRef.current?.currentTime || 0;
+          }
+          if (content?.inputTranscription?.text) setVoiceTranscript(`You: ${content.inputTranscription.text}`);
+          if (content?.outputTranscription?.text) {
+            setVoiceTranscript((previous) => `${previous ? previous.split('\n').slice(-1)[0] + '\n' : ''}arc: ${content.outputTranscription.text}`);
+          }
+          if (content?.modelTurn?.parts) {
+            for (const part of content.modelTurn.parts) {
+              if (part.inlineData?.data && part.inlineData.mimeType?.startsWith('audio/pcm')) {
+                const context = voiceContextRef.current;
+                if (!context) continue;
+                const samples = pcm16Base64ToFloat32(part.inlineData.data);
+                const buffer = context.createBuffer(1, samples.length, 24000);
+                buffer.copyToChannel(samples, 0);
+                const player = context.createBufferSource();
+                player.buffer = buffer; player.connect(context.destination);
+                const startAt = Math.max(context.currentTime + 0.03, voiceNextPlayRef.current);
+                player.start(startAt);
+                voiceNextPlayRef.current = startAt + buffer.duration;
+                voicePlaybackRef.current.add(player);
+                player.onended = () => voicePlaybackRef.current.delete(player);
+                setVoiceStatus('speaking');
+              }
+            }
+          }
+          if (content?.turnComplete && voiceReadyRef.current) setVoiceStatus('listening');
+        } catch (error) {
+          console.error('voice_message_parse_failed', error);
+        }
+      };
+
+      socket.onerror = () => {
+        if (!voiceStoppingRef.current) { setVoiceError('Không thể kết nối Gemini Live. Hãy thử lại.'); setVoiceStatus('error'); }
+      };
+      socket.onclose = (event) => {
+        if (voiceSocketRef.current === socket) voiceSocketRef.current = null;
+        cleanupVoiceResources();
+        if (!voiceStoppingRef.current) {
+          setVoiceError(event.reason || `Kết nối giọng nói đã đóng (mã ${event.code}).`);
+          setVoiceStatus('error');
+        }
+      };
+    } catch (error) {
+      cleanupVoiceResources();
+      if (!voiceStoppingRef.current) {
+        setVoiceError(error.message || 'Không thể khởi động Voice Mode.');
+        setVoiceStatus('error');
+      }
+    }
+  };
+
+  const toggleVoiceMute = () => {
+    setVoiceMuted((muted) => !muted);
+  };
+
+    const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation';
+  return <div className="app-shell"><Sidebar activeId={activeId} onSelect={selectThread} query={query} setQuery={setQuery} onNewChat={startNewChat} isOpen={mobileOpen} onClose={() => setMobileOpen(false)} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">Conversation</span><div className="context-title"><span className="status-pip" />{title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div><footer className="composer-area"><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Start voice conversation" type="button" onClick={startVoiceSession}><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><span className="model-label"><span className="model-dot" /> Gemini <Icon name="chevron" size={12} /></span></div></div></footer></main>
+      {voiceOpen && <div className="voice-overlay" role="dialog" aria-modal="true" aria-label="Arc voice conversation">
+        <button className="voice-close" onClick={stopVoiceSession} aria-label="Close voice mode"><Icon name="close" size={21} /></button>
+        <div className="voice-topline"><span className="voice-status-dot" /> LIVE VOICE</div>
+        <div className={`voice-center voice-${voiceStatus}`}>
+          <div className="voice-orb" style={{ '--voice-level': voiceLevel }}>
+            <span className="voice-orb-ring ring-one" /><span className="voice-orb-ring ring-two" /><span className="voice-orb-core"><BrandMark /></span>
+          </div>
+          <h2>{voiceStatus === 'connecting' ? 'Connecting to arc…' : voiceStatus === 'speaking' ? 'Arc is speaking' : voiceStatus === 'error' ? 'Connection interrupted' : 'I’m listening'}</h2>
+          <p>{voiceStatus === 'connecting' ? 'Preparing your voice session' : voiceStatus === 'speaking' ? 'You can interrupt at any time' : voiceStatus === 'error' ? voiceError : 'Speak naturally. Arc will respond out loud.'}</p>
+        </div>
+        <div className="voice-transcript" aria-live="polite">{voiceTranscript || (voiceStatus === 'error' ? 'Check microphone permission and try again.' : 'Your conversation will appear here.')}</div>
+        <div className="voice-controls">
+          <button className={`voice-control ${voiceMuted ? 'is-muted' : ''}`} onClick={toggleVoiceMute} disabled={voiceStatus === 'connecting' || voiceStatus === 'error'} aria-label={voiceMuted ? 'Unmute microphone' : 'Mute microphone'}><Icon name={voiceMuted ? 'close' : 'mic'} size={20} /></button>
+          <button className="voice-end" onClick={stopVoiceSession}>{voiceStatus === 'error' ? 'Close' : 'End conversation'}</button>
+        </div>
+        <div className="voice-disclaimer">Microphone audio is sent to Gemini to generate live replies.</div>
+      </div>}
+    </div>;
 }
 export default App;
