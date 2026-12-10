@@ -1,5 +1,5 @@
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash';
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
 
 const systemInstruction = [
   'You are arc, a helpful AI assistant inside a modern class website.',
@@ -57,6 +57,44 @@ async function requestModel(model, apiKey, messages, signal) {
   return { text, model: payload.modelVersion || model };
 }
 
+function isTemporaryUnavailable(error) {
+  return error?.status === 503 || error?.providerStatus === 'UNAVAILABLE';
+}
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(done, ms);
+    function done() {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }
+    function abort() {
+      clearTimeout(timer);
+      reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+async function requestWithRetry(model, apiKey, messages, signal) {
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await requestModel(model, apiKey, messages, signal);
+    } catch (error) {
+      lastError = error;
+      if (!isTemporaryUnavailable(error) || attempt === 1) throw error;
+      console.warn('gemini_retry_after_unavailable', { model, nextAttempt: attempt + 2 });
+      await wait(700, signal);
+    }
+  }
+  throw lastError;
+}
+
 export async function generateGeminiReply(messages, signal) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -66,15 +104,9 @@ export async function generateGeminiReply(messages, signal) {
   }
 
   try {
-    return await requestModel(GEMINI_MODEL, apiKey, messages, signal);
+    return await requestWithRetry(GEMINI_MODEL, apiKey, messages, signal);
   } catch (error) {
-    // A temporary 503/UNAVAILABLE from the primary model should not take down chat.
-    if (
-      error?.status !== 503
-      && error?.providerStatus !== 'UNAVAILABLE'
-    ) {
-      throw error;
-    }
+    if (!isTemporaryUnavailable(error)) throw error;
 
     if (!GEMINI_FALLBACK_MODEL || GEMINI_FALLBACK_MODEL === GEMINI_MODEL) {
       throw error;
@@ -84,6 +116,13 @@ export async function generateGeminiReply(messages, signal) {
       primaryModel: GEMINI_MODEL,
       fallbackModel: GEMINI_FALLBACK_MODEL,
     });
-    return requestModel(GEMINI_FALLBACK_MODEL, apiKey, messages, signal);
+
+    try {
+      return await requestWithRetry(GEMINI_FALLBACK_MODEL, apiKey, messages, signal);
+    } catch (fallbackError) {
+      fallbackError.primaryProviderStatus = error?.providerStatus;
+      fallbackError.primaryProviderMessage = error?.providerMessage;
+      throw fallbackError;
+    }
   }
 }
