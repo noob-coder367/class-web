@@ -63,6 +63,61 @@ app.get('/health', (_request, response) => {
   response.json({ ok: true, service: 'class-web-backend' });
 });
 
+
+app.post('/api/live-token', async (request, response) => {
+  if (!consumeRateLimit(`live:${clientKey(request)}`)) {
+    return response.status(429).json({ ok: false, error: 'Too many voice sessions. Please wait a moment.' });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return response.status(503).json({ ok: false, error: 'Voice service is not configured.' });
+  }
+
+  const model = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
+  const systemInstruction = [
+    'You are arc, a helpful voice assistant inside a modern class website.',
+    'Speak naturally and warmly in the language the user uses, including Vietnamese.',
+    'Keep spoken answers clear and reasonably concise. Do not use Markdown in spoken replies.',
+    'Never guess or use a personal name for the visitor.',
+  ].join(' ');
+
+  try {
+    const now = Date.now();
+    const tokenResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        uses: 1,
+        expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+        newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
+        liveConnectConstraints: {
+          model: `models/${model}`,
+        },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+
+    const payload = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || typeof payload.name !== 'string') {
+      console.error('gemini_live_token_failed', {
+        status: tokenResponse.status,
+        providerStatus: payload?.error?.status,
+        providerMessage: typeof payload?.error?.message === 'string' ? payload.error.message.slice(0, 240) : undefined,
+      });
+      return response.status(502).json({ ok: false, error: 'Could not start voice mode. Please try again.' });
+    }
+
+    return response.json({ ok: true, token: payload.name, model });
+  } catch (error) {
+    console.error('gemini_live_token_error', { name: error?.name, message: error?.message?.slice(0, 200) });
+    return response.status(502).json({ ok: false, error: 'Could not connect to the voice service.' });
+  }
+});
+
 app.post('/api/chat', async (request, response) => {
   if (!consumeRateLimit(clientKey(request))) {
     return response.status(429).json({ ok: false, error: 'Too many requests. Please try again shortly.' });
