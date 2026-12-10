@@ -81,7 +81,7 @@ app.post('/api/chat', async (request, response) => {
     return response.json({ ok: true, reply: result.text, model: result.model });
   } catch (error) {
     const safe = publicError(error);
-    console.error('chat_request_failed', { status: safe.status, providerStatus: error?.providerStatus, code: error?.code });
+    console.error('chat_request_failed', { status: safe.status, providerStatus: error?.providerStatus, providerMessage: error?.providerMessage, primaryProviderStatus: error?.primaryProviderStatus, primaryProviderMessage: error?.primaryProviderMessage, code: error?.code });
     return response.status(safe.status).json({ ok: false, error: safe.message });
   } finally {
     clearTimeout(timeout);
