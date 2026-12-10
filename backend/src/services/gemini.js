@@ -1,5 +1,5 @@
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash';
 
 const systemInstruction = [
   'You are arc, a helpful AI assistant inside a modern class website.',
@@ -15,15 +15,9 @@ function toGeminiContents(messages) {
   }));
 }
 
-export async function generateGeminiReply(messages, signal) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    const error = new Error('AI service is not configured');
-    error.code = 'AI_NOT_CONFIGURED';
-    throw error;
-  }
-
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
+async function requestModel(model, apiKey, messages, signal) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const response = await fetch(`${endpoint}?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     signal,
@@ -42,6 +36,9 @@ export async function generateGeminiReply(messages, signal) {
     const error = new Error('Gemini request failed');
     error.status = response.status;
     error.providerStatus = payload?.error?.status;
+    error.providerMessage = typeof payload?.error?.message === 'string'
+      ? payload.error.message.slice(0, 300)
+      : undefined;
     throw error;
   }
 
@@ -57,5 +54,36 @@ export async function generateGeminiReply(messages, signal) {
     throw error;
   }
 
-  return { text, model: payload.modelVersion || GEMINI_MODEL };
+  return { text, model: payload.modelVersion || model };
+}
+
+export async function generateGeminiReply(messages, signal) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    const error = new Error('AI service is not configured');
+    error.code = 'AI_NOT_CONFIGURED';
+    throw error;
+  }
+
+  try {
+    return await requestModel(GEMINI_MODEL, apiKey, messages, signal);
+  } catch (error) {
+    // A temporary 503/UNAVAILABLE from the primary model should not take down chat.
+    if (
+      error?.status !== 503
+      && error?.providerStatus !== 'UNAVAILABLE'
+    ) {
+      throw error;
+    }
+
+    if (!GEMINI_FALLBACK_MODEL || GEMINI_FALLBACK_MODEL === GEMINI_MODEL) {
+      throw error;
+    }
+
+    console.warn('gemini_primary_unavailable_using_fallback', {
+      primaryModel: GEMINI_MODEL,
+      fallbackModel: GEMINI_FALLBACK_MODEL,
+    });
+    return requestModel(GEMINI_FALLBACK_MODEL, apiKey, messages, signal);
+  }
 }
