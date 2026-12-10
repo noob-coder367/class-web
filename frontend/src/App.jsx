@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './styles.css';
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:10000').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000').replace(/\/+$/, '').replace(/\/api$/, '');
 const threads = [
   { id: 'landing', title: 'Landing page feedback', preview: 'The orange accent is working…', time: 'Now', group: 'Today', tone: 'orange' },
   { id: 'research', title: 'Research sprint notes', preview: 'Turn this into three clear…', time: '10:42', group: 'Today', tone: 'violet' },
