@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import cors from 'cors';
 import express from 'express';
-import { generateGeminiReply } from './services/gemini.js';
+import { generateGeminiReply, resolveChatModel, streamGeminiReply } from './services/gemini.js';
 
 const app = express();
 const port = Number(process.env.PORT || 10000);
@@ -10,6 +10,15 @@ const maxHistoryItems = 24;
 const requestWindowMs = 60_000;
 const maxRequestsPerWindow = 10;
 const rateBuckets = new Map();
+const rateBucketCleanup = setInterval(() => {
+  const cutoff = Date.now() - requestWindowMs;
+  for (const [key, times] of rateBuckets) {
+    const recent = times.filter((time) => time >= cutoff);
+    if (recent.length) rateBuckets.set(key, recent);
+    else rateBuckets.delete(key);
+  }
+}, requestWindowMs);
+rateBucketCleanup.unref?.();
 
 const allowedOrigins = (process.env.FRONTEND_ORIGIN || '*')
   .split(',')
@@ -49,7 +58,7 @@ function normalizeMessages(input) {
 
 function publicError(error) {
   if (error?.code === 'AI_NOT_CONFIGURED') return { status: 503, message: 'AI service is temporarily unavailable.' };
-  if (error?.status === 429) return { status: 429, message: 'The AI service is busy. Please try again in a moment.' };
+  if (error?.status === 429 || error?.providerStatus === 'RESOURCE_EXHAUSTED') return { status: 429, message: 'The AI service is busy. Please try again in a moment.' };
   if (error?.status === 400) return { status: 400, message: 'The message could not be processed.' };
   if (error?.name === 'AbortError') return { status: 504, message: 'The AI response took too long. Please try again.' };
   return { status: 502, message: 'The AI service could not respond right now.' };
@@ -74,13 +83,7 @@ app.post('/api/live-token', async (request, response) => {
     return response.status(503).json({ ok: false, error: 'Voice service is not configured.' });
   }
 
-  const model = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
-  const systemInstruction = [
-    'You are arc, a helpful voice assistant inside a modern class website.',
-    'Speak naturally and warmly in the language the user uses, including Vietnamese.',
-    'Keep spoken answers clear and reasonably concise. Do not use Markdown in spoken replies.',
-    'Never guess or use a personal name for the visitor.',
-  ].join(' ');
+  const model = process.env.GEMINI_LIVE_MODEL || 'gemini-live-1';
 
   try {
     const now = Date.now();
@@ -128,15 +131,45 @@ app.post('/api/chat', async (request, response) => {
     return response.status(400).json({ ok: false, error: 'A valid conversation ending with a user message is required.' });
   }
 
+  const requestedModel = request.body?.model;
+  const model = resolveChatModel(requestedModel);
+  const wantsStream = request.body?.stream === true || request.headers.accept?.includes('text/event-stream');
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45_000);
 
   try {
-    const result = await generateGeminiReply(messages, controller.signal);
+    if (wantsStream) {
+      response.status(200).set({
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      response.flushHeaders?.();
+      const result = await streamGeminiReply(messages, controller.signal, model, (text) => {
+        if (!response.writableEnded) response.write(`data: ${JSON.stringify({ text })}\n\n`);
+      });
+      if (!response.writableEnded) {
+        response.write(`data: ${JSON.stringify({ done: true, model: result.model })}\n\n`);
+        response.end();
+      }
+      return;
+    }
+
+    const result = await generateGeminiReply(messages, controller.signal, model);
     return response.json({ ok: true, reply: result.text, model: result.model });
   } catch (error) {
     const safe = publicError(error);
     console.error('chat_request_failed', { status: safe.status, providerStatus: error?.providerStatus, providerMessage: error?.providerMessage, primaryProviderStatus: error?.primaryProviderStatus, primaryProviderMessage: error?.primaryProviderMessage, code: error?.code });
+    if (wantsStream) {
+      if (!response.headersSent) response.status(safe.status).set('Content-Type', 'text/event-stream; charset=utf-8');
+      if (!response.writableEnded) {
+        response.write(`data: ${JSON.stringify({ error: safe.message })}\n\n`);
+        response.end();
+      }
+      return;
+    }
     return response.status(safe.status).json({ ok: false, error: safe.message });
   } finally {
     clearTimeout(timeout);

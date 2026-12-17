@@ -12,6 +12,11 @@ const threads = [
   { id: 'focus', title: 'Focus mode ideas', preview: 'Less noise, more momentum.', time: 'Oct 14', group: 'Earlier', tone: 'yellow' },
 ];
 const promptSuggestions = ['Make it more concise', 'Give me three options', 'Turn this into a checklist'];
+const chatModels = [
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Nhanh)' },
+  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+];
 
 function Icon({ name, size = 18, stroke = 1.8 }) {
   const paths = {
@@ -95,21 +100,73 @@ function pcm16Base64ToFloat32(base64) {
 
 function App() {
   const [activeView, setActiveView] = useState('home'); const [activeId, setActiveId] = useState(null); const [query, setQuery] = useState(''); const [draft, setDraft] = useState(''); const [mobileOpen, setMobileOpen] = useState(false); const [thinking, setThinking] = useState(false); const [messagesByThread, setMessagesByThread] = useState({});
+  const [selectedModel, setSelectedModel] = useState(() => window.localStorage.getItem('class-web-model') || chatModels[0].value);
   const [voiceOpen, setVoiceOpen] = useState(false); const [voiceStatus, setVoiceStatus] = useState('idle'); const [voiceLevel, setVoiceLevel] = useState(0); const [voiceTranscript, setVoiceTranscript] = useState(''); const [voiceError, setVoiceError] = useState(''); const [voiceMuted, setVoiceMuted] = useState(false);
   const voiceSocketRef = useRef(null); const voiceStreamRef = useRef(null); const voiceContextRef = useRef(null); const voiceProcessorRef = useRef(null); const voiceSourceRef = useRef(null); const voiceAnalyserRef = useRef(null); const voiceFrameRef = useRef(null); const voiceReadyRef = useRef(false); const voiceStoppingRef = useRef(false); const voicePlaybackRef = useRef(new Set()); const voiceNextPlayRef = useRef(0);
   const endRef = useRef(null); const currentMessages = activeId ? (messagesByThread[activeId] || []) : []; const activeThread = threads.find((thread) => thread.id === activeId);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [currentMessages.length, thinking]);
   const submitMessage = async (value = draft) => {
     const content = value.trim(); if (!content || thinking) return;
-    const conversationId = activeId || `conversation-${Date.now()}`; const previousMessages = messagesByThread[conversationId] || []; const userMessage = { id: Date.now(), role: 'user', time: 'Just now', content }; const outgoingMessages = [...previousMessages, userMessage];
-    setActiveId(conversationId); setMessagesByThread((current) => ({ ...current, [conversationId]: outgoingMessages })); setDraft(''); setThinking(true);
+    const conversationId = activeId || `conversation-${Date.now()}`;
+    const previousMessages = messagesByThread[conversationId] || [];
+    const userMessage = { id: Date.now(), role: 'user', time: 'Just now', content };
+    const visibleMessages = [...previousMessages, userMessage];
+    const outgoingMessages = visibleMessages.filter((message) => !message.error);
+    const assistantId = Date.now() + 1;
+    setActiveId(conversationId); setMessagesByThread((current) => ({ ...current, [conversationId]: visibleMessages })); setDraft(''); setThinking(true);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
     try {
-      const response = await fetch(`${API_URL}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: outgoingMessages.map(({ role, content: text }) => ({ role, content: text })) }) });
-      const payload = await response.json().catch(() => ({})); if (!response.ok) throw new Error(payload.error || 'The AI service is unavailable right now.'); if (typeof payload.reply !== 'string' || !payload.reply.trim()) throw new Error('The AI returned an empty response.');
-      const assistantMessage = { id: Date.now() + 1, role: 'assistant', time: 'Just now', content: payload.reply }; setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || outgoingMessages), assistantMessage] }));
+      const response = await fetch(`${API_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'text/event-stream, application/json' },
+        body: JSON.stringify({ model: selectedModel, stream: true, messages: outgoingMessages.map(({ role, content: text }) => ({ role, content: text })) }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || 'The AI service is unavailable right now.');
+      }
+
+      const isStream = response.headers.get('content-type')?.includes('text/event-stream');
+      if (!isStream) {
+        const payload = await response.json();
+        if (typeof payload.reply !== 'string' || !payload.reply.trim()) throw new Error('The AI returned an empty response.');
+        setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages), { id: assistantId, role: 'assistant', time: 'Just now', content: payload.reply }] }));
+      } else {
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error('The AI stream could not be read.');
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let streamedText = '';
+        const consumeEvent = (line) => {
+          if (!line.startsWith('data:')) return;
+          const value = line.slice(5).trim();
+          if (!value) return;
+          const event = JSON.parse(value);
+          if (event.error) throw new Error(event.error);
+          if (typeof event.text === 'string') {
+            streamedText += event.text;
+            const assistantMessage = { id: assistantId, role: 'assistant', time: 'Just now', content: streamedText };
+            setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages).filter((message) => message.id !== assistantId), assistantMessage] }));
+          }
+        };
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || '';
+          lines.forEach(consumeEvent);
+          if (done) break;
+        }
+        if (buffer) consumeEvent(buffer);
+        if (!streamedText.trim()) throw new Error('The AI returned an empty response.');
+      }
     } catch (error) {
-      const assistantMessage = { id: Date.now() + 1, role: 'assistant', time: 'Just now', error: true, content: error.message || 'The AI service is unavailable right now.' }; setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || outgoingMessages), assistantMessage] }));
-    } finally { setThinking(false); }
+      const message = error.name === 'AbortError' ? 'The AI response took too long. Please try again.' : (error.message || 'The AI service is unavailable right now.');
+      const assistantMessage = { id: assistantId, role: 'assistant', time: 'Just now', error: true, content: message };
+      setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages).filter((item) => item.id !== assistantId), assistantMessage] }));
+    } finally { window.clearTimeout(timeout); setThinking(false); }
   };
 
   const cleanupVoiceResources = () => {
@@ -232,7 +289,10 @@ function App() {
           }
           if (content?.inputTranscription?.text) setVoiceTranscript(`You: ${content.inputTranscription.text}`);
           if (content?.outputTranscription?.text) {
-            setVoiceTranscript((previous) => `${previous ? previous.split('\n').slice(-1)[0] + '\n' : ''}arc: ${content.outputTranscription.text}`);
+            setVoiceTranscript((previous) => {
+              const prefix = previous.split('\n').filter(Boolean).some((line) => line.startsWith('arc:')) ? '' : `${previous ? '\n' : ''}arc: `;
+              return `${previous}${prefix}${content.outputTranscription.text}`;
+            });
           }
           if (content?.modelTurn?.parts) {
             for (const part of content.modelTurn.parts) {
@@ -288,7 +348,7 @@ function App() {
   };
 
     const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); setActiveView('ai'); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); setActiveView('ai'); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation';
-  return <div className={`app-shell ${activeView === 'home' ? 'home-active' : 'ai-active'}`}><Sidebar activeId={activeId} onSelect={selectThread} query={query} setQuery={setQuery} onNewChat={startNewChat} isOpen={mobileOpen} onClose={() => setMobileOpen(false)} activeView={activeView} onViewChange={setActiveView} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">{activeView === 'home' ? 'Overview' : 'Conversation'}</span><div className="context-title"><span className="status-pip" />{activeView === 'home' ? 'Home' : title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="view-viewport">{activeView === 'home' ? <HomeView onOpenAI={() => setActiveView('ai')} onNewChat={() => { startNewChat(); setActiveView('ai'); }} /> : <div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div>}</div><footer className={`composer-area ${activeView === 'home' ? 'composer-hidden' : ''}`}><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Start voice conversation" type="button" onClick={startVoiceSession}><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><span className="model-label"><span className="model-dot" /> Gemini <Icon name="chevron" size={12} /></span></div></div></footer></main>
+  return <div className={`app-shell ${activeView === 'home' ? 'home-active' : 'ai-active'}`}><Sidebar activeId={activeId} onSelect={selectThread} query={query} setQuery={setQuery} onNewChat={startNewChat} isOpen={mobileOpen} onClose={() => setMobileOpen(false)} activeView={activeView} onViewChange={setActiveView} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">{activeView === 'home' ? 'Overview' : 'Conversation'}</span><div className="context-title"><span className="status-pip" />{activeView === 'home' ? 'Home' : title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="view-viewport">{activeView === 'home' ? <HomeView onOpenAI={() => setActiveView('ai')} onNewChat={() => { startNewChat(); setActiveView('ai'); }} /> : <div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div>}</div><footer className={`composer-area ${activeView === 'home' ? 'composer-hidden' : ''}`}><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Start voice conversation" type="button" onClick={startVoiceSession}><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><label className="model-label" htmlFor="model-select"><span className="model-dot" /><select id="model-select" value={selectedModel} onChange={(event) => { setSelectedModel(event.target.value); window.localStorage.setItem('class-web-model', event.target.value); }} aria-label="Choose Gemini model">{chatModels.map((model) => <option key={model.value} value={model.value}>{model.label}</option>)}</select></label></div></div></footer></main>
       {voiceOpen && <div className="voice-overlay" role="dialog" aria-modal="true" aria-label="Arc voice conversation">
         <button className="voice-close" onClick={stopVoiceSession} aria-label="Close voice mode"><Icon name="close" size={21} /></button>
         <div className="voice-topline"><span className="voice-status-dot" /> LIVE VOICE</div>
