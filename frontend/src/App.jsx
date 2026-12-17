@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import './styles.css';
+import { supabase } from './lib/supabase';
 
 const API_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || 'http://localhost:10000').replace(/\/+$/, '').replace(/\/api$/, '');
 const threads = [
@@ -17,6 +18,17 @@ const chatModels = [
   { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
   { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
 ];
+const USERNAME_PATTERN = /^[a-z0-9_.]{3,20}$/;
+const PROFILE_COLUMNS = 'id,email,full_name,avatar_url,username,updated_at';
+
+function userMetadata(user) {
+  const metadata = user?.user_metadata || {};
+  return {
+    email: user?.email || metadata.email || '',
+    full_name: metadata.full_name || metadata.name || '',
+    avatar_url: metadata.avatar_url || metadata.picture || '',
+  };
+}
 
 function Icon({ name, size = 18, stroke = 1.8 }) {
   const paths = {
@@ -59,20 +71,24 @@ function ChatMessage({ message }) {
 function TypingIndicator() { return <article className="message-row message-assistant typing-row"><Avatar role="assistant" /><div className="message-content"><div className="message-meta"><strong>arc</strong><span className="thinking-label"><span className="typing-dots"><i /><i /><i /></span> Thinking</span></div><div className="typing-line" /></div></article>; }
 function EmptyState({ onSuggestion }) { return <div className="empty-state"><div className="empty-orb"><BrandMark /></div><p className="eyebrow">AI workspace</p><h1>How can I help<br /><em>you today?</em></h1><p className="empty-description">Ask a question, shape an idea, or bring a half-finished thought. Start anywhere and we will work through it together.</p><div className="suggestion-grid">{promptSuggestions.map((suggestion) => <button key={suggestion} onClick={() => onSuggestion(suggestion)}><span>{suggestion}</span><Icon name="arrowUp" size={15} /></button>)}</div></div>; }
 
-function TopNav({ activeView, onViewChange, isOpen, onToggle, onSignIn }) {
+function TopNav({ activeView, onViewChange, isOpen, onToggle, user, onSignIn, onSignOut }) {
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const links = [
     { id: 'home', label: 'Home' },
     { id: 'ai', label: 'AI' },
     { id: 'chats', label: 'Chats' },
     { id: 'about', label: 'About' },
   ];
+  useEffect(() => {
+    if (!user) setAccountMenuOpen(false);
+  }, [user]);
   return <>
     <header className="site-nav">
       <button className="site-brand" onClick={() => onViewChange('home')} aria-label="Go to Home"><BrandMark /><span>arc<span>.</span></span></button>
       <nav className={`site-links ${isOpen ? 'site-links-open' : ''}`} aria-label="Main navigation">
         {links.map((link) => <button key={link.id} className={activeView === link.id ? 'site-link active' : 'site-link'} onClick={() => { onViewChange(link.id); onToggle(false); }}>{link.label}</button>)}
       </nav>
-      <button className="sign-in-button" onClick={onSignIn}>Sign in</button>
+      {user ? <div className="account-menu-wrap"><button className="account-button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu"><span className="account-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{(user.username || 'yo').slice(0, 2).toUpperCase()}</span>}</span><span className="account-username">@{user.username}</span><Icon name="chevron" size={14} /></button>{accountMenuOpen && <div className="account-menu" role="menu"><button role="menuitem" onClick={() => { setAccountMenuOpen(false); onSignOut(); }}>Sign out</button></div>}</div> : <button className="sign-in-button" onClick={onSignIn}>Sign in</button>}
       <button className="nav-menu-button" onClick={() => onToggle(!isOpen)} aria-label={isOpen ? 'Close navigation' : 'Open navigation'}><Icon name={isOpen ? 'close' : 'menu'} /></button>
     </header>
     {isOpen && <button className="nav-scrim" onClick={() => onToggle(false)} aria-label="Close navigation" />}
@@ -92,11 +108,11 @@ function ChatsView({ threads: items, onSelect }) {
 }
 
 function AboutView() {
-  return <section className="secondary-view about-view"><p className="landing-eyebrow">About arc.</p><h1>A thoughtful space<br /><em>for class and curiosity.</em></h1><div className="about-grid"><p>arc. is a private class workspace for turning questions into clearer thinking. Bring a rough idea, a difficult prompt, or a half-finished note.</p><p>Use the AI studio for conversation, keep your threads close, and move at the pace of good work. Sign in will be connected in the next step.</p></div><div className="about-signature">Made for quieter focus <span>—</span> 2026</div></section>;
+  return <section className="secondary-view about-view"><p className="landing-eyebrow">About arc.</p><h1>A thoughtful space<br /><em>for class and curiosity.</em></h1><div className="about-grid"><p>arc. is a private class workspace for turning questions into clearer thinking. Bring a rough idea, a difficult prompt, or a half-finished note.</p><p>Use the AI studio for conversation, keep your threads close, and move at the pace of good work. Sign in with Google to keep your workspace personal across sessions.</p></div><div className="about-signature">Made for quieter focus <span>—</span> 2026</div></section>;
 }
 
-function SignInModal({ onClose }) {
-  return <div className="signin-backdrop" role="dialog" aria-modal="true" aria-labelledby="signin-title"><div className="signin-modal"><button className="signin-close" onClick={onClose} aria-label="Close sign in"><Icon name="close" size={18} /></button><div className="signin-mark"><BrandMark /></div><p className="landing-eyebrow">Private workspace</p><h2 id="signin-title">Sign in is coming soon.</h2><p>Your Supabase account connection will be added in the next step. For now, explore freely.</p><button className="signin-dismiss" onClick={onClose}>Continue exploring</button></div></div>;
+function SignInModal({ required, onClose, onGoogleSignIn, onSaveUsername, onSignOut, username, onUsernameChange, loading, saving, error }) {
+  return <div className="signin-backdrop" role="dialog" aria-modal="true" aria-labelledby="signin-title" onMouseDown={(event) => { if (!required && event.target === event.currentTarget) onClose(); }}><div className="signin-modal">{!required && <button className="signin-close" onClick={onClose} aria-label="Close sign in"><Icon name="close" size={18} /></button>}<div className="signin-mark"><BrandMark /></div>{required ? <><p className="landing-eyebrow">One last step</p><h2 id="signin-title">Choose your username.</h2><p>Pick a unique username for your arc. profile. You can use 3–20 lowercase letters, numbers, underscores, or dots.</p><form onSubmit={onSaveUsername}><label className="username-field"><span>@</span><input value={username} onChange={(event) => onUsernameChange(event.target.value)} placeholder="your.username" maxLength={20} autoComplete="username" autoFocus aria-label="Username" /></label>{error && <p className="signin-error" role="alert">{error}</p>}<button className="signin-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save username'}</button></form><button className="signin-signout" type="button" onClick={onSignOut}>Sign out</button></> : <><p className="landing-eyebrow">Private workspace</p><h2 id="signin-title">Sign in to arc.</h2><p>Use your Google account to keep your class workspace personal and available across sessions.</p>{error && <p className="signin-error" role="alert">{error}</p>}<button className="google-button" type="button" onClick={onGoogleSignIn} disabled={loading}><span className="google-g">G</span>{loading ? 'Connecting…' : 'Continue with Google'}</button></>}</div></div>;
 }
 
 function downsampleToPcm16Base64(float32, inputRate) {
@@ -130,12 +146,85 @@ function pcm16Base64ToFloat32(base64) {
 }
 
 function App() {
-  const [activeView, setActiveView] = useState('home'); const [signInOpen, setSignInOpen] = useState(false); const [activeId, setActiveId] = useState(null); const [query, setQuery] = useState(''); const [draft, setDraft] = useState(''); const [thinking, setThinking] = useState(false); const [messagesByThread, setMessagesByThread] = useState({});
+  const [activeView, setActiveView] = useState('home'); const [signInOpen, setSignInOpen] = useState(false); const [session, setSession] = useState(null); const [profile, setProfile] = useState(null); const [profileLoading, setProfileLoading] = useState(true); const [profileError, setProfileError] = useState(''); const [usernameDraft, setUsernameDraft] = useState(''); const [usernameError, setUsernameError] = useState(''); const [usernameSaving, setUsernameSaving] = useState(false); const [googleLoading, setGoogleLoading] = useState(false); const [activeId, setActiveId] = useState(null); const [query, setQuery] = useState(''); const [draft, setDraft] = useState(''); const [thinking, setThinking] = useState(false); const [messagesByThread, setMessagesByThread] = useState({});
   const [mobileOpen, setMobileOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState(() => window.localStorage.getItem('class-web-model') || chatModels[0].value);
   const [voiceOpen, setVoiceOpen] = useState(false); const [voiceStatus, setVoiceStatus] = useState('idle'); const [voiceLevel, setVoiceLevel] = useState(0); const [voiceTranscript, setVoiceTranscript] = useState(''); const [voiceError, setVoiceError] = useState(''); const [voiceMuted, setVoiceMuted] = useState(false);
   const voiceSocketRef = useRef(null); const voiceStreamRef = useRef(null); const voiceContextRef = useRef(null); const voiceProcessorRef = useRef(null); const voiceSourceRef = useRef(null); const voiceAnalyserRef = useRef(null); const voiceFrameRef = useRef(null); const voiceReadyRef = useRef(false); const voiceStoppingRef = useRef(false); const voicePlaybackRef = useRef(new Set()); const voiceNextPlayRef = useRef(0);
   const endRef = useRef(null); const currentMessages = activeId ? (messagesByThread[activeId] || []) : []; const activeThread = threads.find((thread) => thread.id === activeId);
+  useEffect(() => {
+    let mounted = true;
+    const loadProfile = async (nextSession) => {
+      const currentUser = nextSession?.user;
+      if (!currentUser) {
+        if (!mounted) return;
+        setProfile(null); setUsernameDraft(''); setProfileLoading(false); setProfileError(''); setUsernameError(''); setSignInOpen(false);
+        return;
+      }
+      setProfileLoading(true); setProfileError('');
+      const { data, error } = await supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', currentUser.id).maybeSingle();
+      if (!mounted) return;
+      if (error) {
+        setProfile(null); setUsernameDraft(''); setProfileError('Không thể tải hồ sơ. Hãy thử lưu username lại.');
+      } else {
+        const metadata = userMetadata(currentUser);
+        const nextProfile = data ? { ...metadata, ...data, email: data.email || metadata.email, full_name: data.full_name || metadata.full_name, avatar_url: data.avatar_url || metadata.avatar_url } : null;
+        setProfile(nextProfile); setUsernameDraft(data?.username?.trim() || ''); setUsernameError('');
+      }
+      setProfileLoading(false);
+      setSignInOpen(Boolean(error || !data?.username?.trim()));
+    };
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      setSession(data?.session || null);
+      if (error) { setProfileError('Không thể khôi phục phiên đăng nhập. Hãy thử đăng nhập lại.'); setProfileLoading(false); return; }
+      void loadProfile(data?.session);
+    }).catch(() => {
+      if (mounted) { setSession(null); setProfileLoading(false); setProfileError('Không thể khôi phục phiên đăng nhập. Hãy thử đăng nhập lại.'); }
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      window.setTimeout(() => { if (mounted) void loadProfile(nextSession); }, 0);
+    });
+    return () => { mounted = false; authListener.subscription.unsubscribe(); };
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true); setProfileError('');
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+    if (error) { setProfileError('Đăng nhập Google thất bại. Vui lòng thử lại.'); setGoogleLoading(false); }
+  };
+
+  const handleSaveUsername = async (event) => {
+    event.preventDefault();
+    const normalizedUsername = usernameDraft.trim().toLowerCase();
+    if (!USERNAME_PATTERN.test(normalizedUsername)) {
+      setUsernameError('Username phải có 3–20 ký tự, chỉ gồm chữ thường không dấu, số, dấu gạch dưới (_) hoặc dấu chấm (.).');
+      return;
+    }
+    if (!session?.user) return;
+    setUsernameSaving(true); setUsernameError(''); setProfileError('');
+    const metadata = userMetadata(session.user);
+    const { data, error } = await supabase.from('profiles').upsert({ id: session.user.id, email: metadata.email || null, full_name: metadata.full_name || null, avatar_url: metadata.avatar_url || null, username: normalizedUsername, updated_at: new Date().toISOString() }, { onConflict: 'id' }).select(PROFILE_COLUMNS).single();
+    if (error) {
+      if (error.code === '23505') setUsernameError('Username này đã được sử dụng. Vui lòng chọn tên khác.');
+      else setUsernameError('Không thể lưu username lúc này. Vui lòng thử lại.');
+    } else {
+      setProfile({ ...metadata, ...data, email: data.email || metadata.email, full_name: data.full_name || metadata.full_name, avatar_url: data.avatar_url || metadata.avatar_url });
+      setUsernameDraft(normalizedUsername); setUsernameError(''); setSignInOpen(false);
+    }
+    setUsernameSaving(false);
+  };
+
+  const handleSignOut = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) setProfileError('Đăng xuất thất bại. Vui lòng thử lại.');
+  };
+
+  const usernameRequired = Boolean(session?.user && !profileLoading && (!profile?.username || !profile.username.trim()));
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [currentMessages.length, thinking]);
   const submitMessage = async (value = draft) => {
     const content = value.trim(); if (!content || thinking) return;
@@ -379,9 +468,9 @@ function App() {
     });
   };
 
-    const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); setActiveView('ai'); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); setActiveView('ai'); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation';
-  return <div className={`app-shell ${activeView}-active`}><TopNav activeView={activeView} onViewChange={setActiveView} isOpen={mobileOpen} onToggle={setMobileOpen} onSignIn={() => setSignInOpen(true)} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">{activeView === 'home' ? 'Overview' : 'Conversation'}</span><div className="context-title"><span className="status-pip" />{activeView === 'home' ? 'Home' : title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="view-viewport">{activeView === 'home' ? <HomeView onOpenAI={() => setActiveView('ai')} /> : activeView === 'chats' ? <ChatsView threads={threads} onSelect={selectThread} /> : activeView === 'about' ? <AboutView /> : <div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div>}</div><footer className={`composer-area ${activeView === 'home' ? 'composer-hidden' : ''}`}><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Start voice conversation" type="button" onClick={startVoiceSession}><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><label className="model-label" htmlFor="model-select"><span className="model-dot" /><select id="model-select" value={selectedModel} onChange={(event) => { setSelectedModel(event.target.value); window.localStorage.setItem('class-web-model', event.target.value); }} aria-label="Choose Gemini model">{chatModels.map((model) => <option key={model.value} value={model.value}>{model.label}</option>)}</select></label></div></div></footer></main>
-      {signInOpen && <SignInModal onClose={() => setSignInOpen(false)} />}
+    const startNewChat = () => { setActiveId(null); setDraft(''); setThinking(false); setMobileOpen(false); setActiveView('ai'); }; const selectThread = (id) => { setActiveId(id); setDraft(''); setThinking(false); setActiveView('ai'); }; const useSuggestion = (suggestion) => { setDraft(suggestion); window.setTimeout(() => document.querySelector('.composer-input')?.focus(), 0); }; const title = activeThread?.title || 'New conversation'; const navUser = profile?.username?.trim() ? profile : null;
+  return <div className={`app-shell ${activeView}-active`}><TopNav activeView={activeView} onViewChange={setActiveView} isOpen={mobileOpen} onToggle={setMobileOpen} user={navUser} onSignIn={() => { setProfileError(''); setSignInOpen(true); }} onSignOut={handleSignOut} /><main className="workspace"><header className="topbar"><button className="icon-button menu-trigger" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="topbar-context"><span className="context-kicker">{activeView === 'home' ? 'Overview' : 'Conversation'}</span><div className="context-title"><span className="status-pip" />{activeView === 'home' ? 'Home' : title}<Icon name="chevron" size={14} /></div></div><div className="topbar-actions"><button className="top-action desktop-only"><Icon name="lock" size={15} /> Private</button><button className="icon-button"><Icon name="share" /></button><button className="icon-button"><Icon name="more" /></button></div></header><div className="view-viewport">{activeView === 'home' ? <HomeView onOpenAI={() => setActiveView('ai')} /> : activeView === 'chats' ? <ChatsView threads={threads} onSelect={selectThread} /> : activeView === 'about' ? <AboutView /> : <div className="chat-viewport">{currentMessages.length === 0 ? <EmptyState onSuggestion={useSuggestion} /> : <div className="conversation-canvas"><div className="date-rule"><span>New conversation</span></div>{currentMessages.map((message) => <ChatMessage key={message.id} message={message} />)}{thinking && <TypingIndicator />}<div ref={endRef} /></div>}</div>}</div><footer className={`composer-area ${activeView === 'home' ? 'composer-hidden' : ''}`}><div className="composer-wrap"><div className="composer-glow" /><div className="composer-box"><textarea className="composer-input" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitMessage(); } }} placeholder="Ask arc anything..." rows="1" aria-label="Message arc" disabled={thinking} /><div className="composer-tools"><div className="composer-left"><button className="composer-tool" aria-label="Attach file" type="button"><Icon name="paperclip" size={18} /></button><button className="composer-tool" aria-label="Start voice conversation" type="button" onClick={startVoiceSession}><Icon name="mic" size={18} /></button><span className="composer-hint">Shift + Enter for new line</span></div><button className={`send-button ${draft.trim() && !thinking ? 'ready' : ''}`} onClick={() => submitMessage()} aria-label="Send message" disabled={!draft.trim() || thinking}><Icon name="arrowUp" size={17} /></button></div></div><div className="composer-footnote"><span><span className="orange-dot" /> Arc can make mistakes. Check important info.</span><label className="model-label" htmlFor="model-select"><span className="model-dot" /><select id="model-select" value={selectedModel} onChange={(event) => { setSelectedModel(event.target.value); window.localStorage.setItem('class-web-model', event.target.value); }} aria-label="Choose Gemini model">{chatModels.map((model) => <option key={model.value} value={model.value}>{model.label}</option>)}</select></label></div></div></footer></main>
+      {(signInOpen || usernameRequired) && <SignInModal required={usernameRequired} onClose={() => setSignInOpen(false)} onGoogleSignIn={handleGoogleSignIn} onSaveUsername={handleSaveUsername} onSignOut={handleSignOut} username={usernameDraft} onUsernameChange={(value) => setUsernameDraft(value.trim().toLowerCase())} loading={googleLoading} saving={usernameSaving} error={usernameError || profileError} />}
       {voiceOpen && <div className="voice-overlay" role="dialog" aria-modal="true" aria-label="Arc voice conversation">
         <button className="voice-close" onClick={stopVoiceSession} aria-label="Close voice mode"><Icon name="close" size={21} /></button>
         <div className="voice-topline"><span className="voice-status-dot" /> LIVE VOICE</div>
