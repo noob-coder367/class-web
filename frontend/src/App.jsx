@@ -348,20 +348,8 @@ function App() {
       voiceSocketRef.current = socket;
 
       socket.onopen = () => {
-        socket.send(JSON.stringify({
-          setup: {
-            model: `models/${tokenPayload.model}`,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
-            },
-            systemInstruction: {
-              parts: [{ text: 'You are arc, a helpful voice assistant inside a modern class website. Speak naturally and warmly in the language the user uses, including Vietnamese. Keep spoken answers clear and reasonably concise. Do not use Markdown in spoken replies. Never guess or use a personal name for the visitor.' }],
-            },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-          },
-        }));
+        // The constrained token already contains the complete setup created by the backend.
+        socket.send(JSON.stringify({ setup: {} }));
       };
 
       socket.onmessage = async (event) => {

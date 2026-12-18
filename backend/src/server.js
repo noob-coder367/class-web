@@ -97,8 +97,17 @@ app.post('/api/live-token', async (request, response) => {
         uses: 1,
         expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
         newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
-        liveConnectConstraints: {
+        bidiGenerateContentSetup: {
           model: `models/${model}`,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
+          },
+          systemInstruction: {
+            parts: [{ text: 'You are arc, a helpful voice assistant inside a modern class website. Speak naturally and warmly in the language the user uses, including Vietnamese. Keep spoken answers clear and reasonably concise. Do not use Markdown in spoken replies. Never guess or use a personal name for the visitor.' }],
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
         },
       }),
       signal: AbortSignal.timeout(12_000),
