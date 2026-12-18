@@ -343,7 +343,7 @@ function App() {
       const tokenPayload = await tokenResponse.json().catch(() => ({}));
       if (!tokenResponse.ok || !tokenPayload.token) throw new Error(tokenPayload.error || 'Could not authorize voice mode.');
 
-      const socketUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenPayload.token)}`;
+      const socketUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenPayload.token)}`;
       const socket = new WebSocket(socketUrl);
       voiceSocketRef.current = socket;
 
@@ -454,7 +454,17 @@ function App() {
     } catch (error) {
       cleanupVoiceResources();
       if (!voiceStoppingRef.current) {
-        setVoiceError(error.message || 'Không thể khởi động Voice Mode.');
+        const permissionDenied = ['NotAllowedError', 'PermissionDeniedError'].includes(error?.name);
+        const noMicrophone = ['NotFoundError', 'DevicesNotFoundError'].includes(error?.name);
+        const microphoneBusy = ['NotReadableError', 'TrackStartError'].includes(error?.name);
+        const message = permissionDenied
+          ? 'Trình duyệt chưa cho phép trang web sử dụng micro. Hãy kiểm tra quyền micro của trang web.'
+          : noMicrophone
+            ? 'Không tìm thấy micro khả dụng trên thiết bị.'
+            : microphoneBusy
+              ? 'Micro đang được ứng dụng khác sử dụng hoặc không thể khởi động.'
+              : error.message || 'Không thể khởi động Voice Mode.';
+        setVoiceError(message);
         setVoiceStatus('error');
       }
     }
@@ -481,7 +491,7 @@ function App() {
           <h2>{voiceStatus === 'connecting' ? 'Connecting to arc…' : voiceStatus === 'speaking' ? 'Arc is speaking' : voiceStatus === 'error' ? 'Connection interrupted' : 'I’m listening'}</h2>
           <p>{voiceStatus === 'connecting' ? 'Preparing your voice session' : voiceStatus === 'speaking' ? 'You can interrupt at any time' : voiceStatus === 'error' ? voiceError : 'Speak naturally. Arc will respond out loud.'}</p>
         </div>
-        <div className="voice-transcript" aria-live="polite">{voiceTranscript || (voiceStatus === 'error' ? 'Check microphone permission and try again.' : 'Your conversation will appear here.')}</div>
+        <div className="voice-transcript" aria-live="polite">{voiceTranscript || (voiceStatus === 'error' ? voiceError : 'Your conversation will appear here.')}</div>
         <div className="voice-controls">
           <button className={`voice-control ${voiceMuted ? 'is-muted' : ''}`} onClick={toggleVoiceMute} disabled={voiceStatus === 'connecting' || voiceStatus === 'error'} aria-label={voiceMuted ? 'Unmute microphone' : 'Mute microphone'}><Icon name={voiceMuted ? 'close' : 'mic'} size={20} /></button>
           <button className="voice-end" onClick={stopVoiceSession}>{voiceStatus === 'error' ? 'Close' : 'End conversation'}</button>
