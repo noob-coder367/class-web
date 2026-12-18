@@ -87,7 +87,7 @@ app.post('/api/live-token', async (request, response) => {
 
   try {
     const now = Date.now();
-    const tokenResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+    const tokenResponse = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
