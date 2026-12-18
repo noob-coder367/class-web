@@ -16,6 +16,8 @@ create table if not exists public.profiles (
   )
 );
 
+alter table public.profiles add column if not exists avatar_url text;
+
 create unique index if not exists profiles_username_unique_idx
   on public.profiles (username)
   where username is not null and username <> '';
