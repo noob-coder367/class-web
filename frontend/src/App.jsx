@@ -516,7 +516,7 @@ function App() {
           <div className="voice-orb" style={{ '--voice-level': voiceLevel }}>
             <span className="voice-orb-ring ring-one" /><span className="voice-orb-ring ring-two" /><span className="voice-orb-core"><BrandMark /></span>
           </div>
-          <h2>{voiceStatus === 'connecting' ? 'Đang kết nối với trợ lý 10A4…' : voiceStatus === 'speaking' ? 'Trợ lý 10A4 đang trả lời' : voiceStatus === 'error' ? 'Kết nối bị gián đoạn' : 'I’m listening'}</h2>
+          <h2>{voiceStatus === 'connecting' ? 'Đang kết nối với trợ lý 10A4…' : voiceStatus === 'speaking' ? 'Trợ lý 10A4 đang trả lời' : voiceStatus === 'error' ? 'Kết nối bị gián đoạn' : 'Mình đang lắng nghe'}</h2>
           <p>{voiceStatus === 'connecting' ? 'Đang chuẩn bị phiên trò chuyện' : voiceStatus === 'speaking' ? 'Bạn có thể ngắt lời bất cứ lúc nào' : voiceStatus === 'error' ? voiceError : 'Hãy nói tự nhiên, trợ lý 10A4 sẽ phản hồi bằng giọng nói.'}</p>
         </div>
         <div className="voice-transcript" aria-live="polite">{voiceTranscript || (voiceStatus === 'error' ? voiceError : 'Nội dung trò chuyện sẽ hiển thị tại đây.')}</div>
