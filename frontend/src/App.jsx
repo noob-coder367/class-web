@@ -43,12 +43,12 @@ function Icon({ name, size = 18, stroke = 1.8 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 function BrandMark() { return <img className="brand-mark" src="/10a4-logo.webp" alt="Logo 10A4" />; }
-function Avatar({ role, small = false }) { return role === 'assistant' ? <div className={`avatar avatar-ai ${small ? 'avatar-small' : ''}`}><BrandMark /></div> : <div className={`avatar avatar-user ${small ? 'avatar-small' : ''}`}>YO</div>; }
+function Avatar({ role, small = false }) { return role === 'assistant' ? <div className={`avatar avatar-ai ${small ? 'avatar-small' : ''}`}><BrandMark /></div> : <div className={`avatar avatar-user ${small ? 'avatar-small' : ''}`}>10</div>; }
 
 function Sidebar({ activeId, onSelect, query, setQuery, onNewChat, isOpen, onClose, activeView, onViewChange }) {
   const grouped = useMemo(() => {
     const filtered = threads.filter((thread) => `${thread.title} ${thread.preview}`.toLowerCase().includes(query.toLowerCase()));
-    return ['Today', 'Yesterday', 'Earlier'].map((group) => ({ group, items: filtered.filter((thread) => thread.group === group) })).filter(({ items }) => items.length);
+    return ['Hôm nay', 'Hôm qua', 'Trước đó'].map((group) => ({ group, items: filtered.filter((thread) => thread.group === group) })).filter(({ items }) => items.length);
   }, [query]);
   return <>
     {isOpen && <button className="mobile-scrim" onClick={onClose} aria-label="Đóng thanh điều hướng" />}
@@ -89,8 +89,8 @@ function TopNav({ activeView, onViewChange, isOpen, onToggle, user, onSignIn, on
       <nav className={`site-links ${isOpen ? 'site-links-open' : ''}`} aria-label="Điều hướng chính">
         {links.map((link) => <button key={link.id} className={activeView === link.id ? 'site-link active' : 'site-link'} onClick={() => { onViewChange(link.id); onToggle(false); }}>{link.label}</button>)}
       </nav>
-      {user ? <div className="account-menu-wrap"><button className="account-button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu"><span className="account-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{(user.username || 'yo').slice(0, 2).toUpperCase()}</span>}</span><span className="account-username">@{user.username}</span><Icon name="chevron" size={14} /></button>{accountMenuOpen && <div className="account-menu" role="menu">{user.role === 'admin' && <button role="menuitem" className="account-admin-item" onClick={() => { setAccountMenuOpen(false); onOpenAdmin(); }}>Quản lí</button>}<button role="menuitem" onClick={() => { setAccountMenuOpen(false); onSignOut(); }}>Đăng xuất</button></div>}</div> : <button className="sign-in-button" onClick={onSignIn} >Đăng nhập</button>}
-      <button className="nav-menu-button" onClick={() => onToggle(!isOpen)} aria-label={isOpen ? 'Close navigation' : 'Open navigation'}><Icon name={isOpen ? 'close' : 'menu'} /></button>
+      {user ? <div className="account-menu-wrap"><button className="account-button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu"><span className="account-avatar">{user.avatar_url ? <img src={user.avatar_url} alt="" /> : <span>{(user.username || '10').slice(0, 2).toUpperCase()}</span>}</span><span className="account-username">@{user.username}</span><Icon name="chevron" size={14} /></button>{accountMenuOpen && <div className="account-menu" role="menu">{user.role === 'admin' && <button role="menuitem" className="account-admin-item" onClick={() => { setAccountMenuOpen(false); onOpenAdmin(); }}>Quản lí</button>}<button role="menuitem" onClick={() => { setAccountMenuOpen(false); onSignOut(); }}>Đăng xuất</button></div>}</div> : <button className="sign-in-button" onClick={onSignIn} >Đăng nhập</button>}
+      <button className="nav-menu-button" onClick={() => onToggle(!isOpen)} aria-label={isOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}><Icon name={isOpen ? 'close' : 'menu'} /></button>
     </header>
     {isOpen && <button className="nav-scrim" onClick={() => onToggle(false)} aria-label="Đóng thanh điều hướng" />}
   </>;
@@ -101,7 +101,7 @@ function HomeView({ onOpenAI, settings }) {
   return <section className={`landing-view admin-themed ${settings.background_url ? 'has-custom-background' : ''}`} style={themeStyle} aria-labelledby="landing-title">
     <div className="landing-art" aria-hidden="true"><svg viewBox="0 0 900 760" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="mountainGlow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb52e" /><stop offset=".46" stopColor="#dd5f77" /><stop offset="1" stopColor="#5730b3" /></linearGradient><linearGradient id="mountainBack" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffcc63" /><stop offset=".45" stopColor="#b04bc0" /><stop offset="1" stopColor="#3b2085" /></linearGradient><linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#f5a36b" /><stop offset="1" stopColor="#3e207e" /></linearGradient><filter id="soft"><feGaussianBlur stdDeviation="24" /></filter></defs><circle cx="690" cy="120" r="145" fill="#ffb02b" opacity=".72" filter="url(#soft)" /><path d="M0 360 180 210 310 360 470 120 635 350 790 205 900 330V760H0Z" fill="url(#mountainBack)" opacity=".9" /><path d="m290 410 145-210 65 110 86-145 180 245 134-105v455H190Z" fill="url(#mountainGlow)" opacity=".94" /><path d="M0 520c125-104 230-120 350-44 115 73 193 45 282-20 88-64 174-63 268 11v293H0Z" fill="#29206f" opacity=".9" /><path d="M0 615c160-30 275 4 400 62 136 64 285 42 500-70v153H0Z" fill="url(#lake)" opacity=".88" /><path d="M535 514c75-53 130-42 172 1-55-12-107-3-172 35Z" fill="#ffcf55" opacity=".55" /><g fill="#fff4df" opacity=".85"><path d="m530 230 22-8 22 8-22 4Z" /><path d="m610 275 31-10 31 10-31 5Z" /><path d="m720 240 26-8 26 8-26 5Z" /></g><g stroke="#ffcf65" strokeWidth="5" strokeLinecap="round" opacity=".58"><path d="M620 660v90M650 638v112M680 672v78M710 645v105M740 660v90M770 630v120" /></g></svg></div>
     <div className="landing-shade" />
-    <div className="landing-content"><p className="landing-eyebrow"><Icon name="spark" size={15} /> TẬP THỂ 10A4 · ĐOÀN KẾT VÀ BỨT PHÁ</p><h1 id="landing-title">10A4</h1><p className="landing-description">Nơi mỗi thành viên cùng học hỏi,<br className="desktop-break" /> cùng sẻ chia tri thức và vượt qua<br className="desktop-break" /> mọi thử thách bằng tinh thần 10A4.</p><button className="landing-cta" onClick={onOpenAI}>Open Không gian học tập cùng AI <span>▸</span></button></div>
+    <div className="landing-content"><p className="landing-eyebrow"><Icon name="spark" size={15} /> TẬP THỂ 10A4 · ĐOÀN KẾT VÀ BỨT PHÁ</p><h1 id="landing-title">10A4</h1><p className="landing-description">Nơi mỗi thành viên cùng học hỏi,<br className="desktop-break" /> cùng sẻ chia tri thức và vượt qua<br className="desktop-break" /> mọi thử thách bằng tinh thần 10A4.</p><button className="landing-cta" onClick={onOpenAI}>Bắt đầu học tập <span>▸</span></button></div>
   </section>;
 }
 
@@ -269,7 +269,7 @@ function App() {
     const content = value.trim(); if (!content || thinking) return;
     const conversationId = activeId || `conversation-${Date.now()}`;
     const previousMessages = messagesByThread[conversationId] || [];
-    const userMessage = { id: Date.now(), role: 'user', time: 'Just now', content };
+    const userMessage = { id: Date.now(), role: 'user', time: 'Vừa xong', content };
     const visibleMessages = [...previousMessages, userMessage];
     const outgoingMessages = visibleMessages.filter((message) => !message.error);
     const assistantId = Date.now() + 1;
@@ -292,7 +292,7 @@ function App() {
       if (!isStream) {
         const payload = await response.json();
         if (typeof payload.reply !== 'string' || !payload.reply.trim()) throw new Error('The AI returned an empty response.');
-        setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages), { id: assistantId, role: 'assistant', time: 'Just now', content: payload.reply }] }));
+        setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages), { id: assistantId, role: 'assistant', time: 'Vừa xong', content: payload.reply }] }));
       } else {
         const reader = response.body?.getReader();
         if (!reader) throw new Error('The AI stream could not be read.');
@@ -307,7 +307,7 @@ function App() {
           if (event.error) throw new Error(event.error);
           if (typeof event.text === 'string') {
             streamedText += event.text;
-            const assistantMessage = { id: assistantId, role: 'assistant', time: 'Just now', content: streamedText };
+            const assistantMessage = { id: assistantId, role: 'assistant', time: 'Vừa xong', content: streamedText };
             setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages).filter((message) => message.id !== assistantId), assistantMessage] }));
           }
         };
@@ -324,7 +324,7 @@ function App() {
       }
     } catch (error) {
       const message = error.name === 'AbortError' ? 'The AI response took too long. Please try again.' : (error.message || 'The AI service is unavailable right now.');
-      const assistantMessage = { id: assistantId, role: 'assistant', time: 'Just now', error: true, content: message };
+      const assistantMessage = { id: assistantId, role: 'assistant', time: 'Vừa xong', error: true, content: message };
       setMessagesByThread((current) => ({ ...current, [conversationId]: [...(current[conversationId] || visibleMessages).filter((item) => item.id !== assistantId), assistantMessage] }));
     } finally { window.clearTimeout(timeout); setThinking(false); }
   };
