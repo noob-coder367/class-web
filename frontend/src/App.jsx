@@ -521,8 +521,8 @@ function App() {
         </div>
         <div className="voice-transcript" aria-live="polite">{voiceTranscript || (voiceStatus === 'error' ? voiceError : 'Nội dung trò chuyện sẽ hiển thị tại đây.')}</div>
         <div className="voice-controls">
-          <button className={`voice-control ${voiceMuted ? 'is-muted' : ''}`} onClick={toggleVoiceMute} disabled={voiceStatus === 'connecting' || voiceStatus === 'error'} aria-label={voiceMuted ? 'Unmute microphone' : 'Mute microphone'}><Icon name={voiceMuted ? 'close' : 'mic'} size={20} /></button>
-          <button className="voice-end" onClick={stopVoiceSession}>{voiceStatus === 'error' ? 'Close' : 'Kết thúc trò chuyện'}</button>
+          <button className={`voice-control ${voiceMuted ? 'is-muted' : ''}`} onClick={toggleVoiceMute} disabled={voiceStatus === 'connecting' || voiceStatus === 'error'} aria-label={voiceMuted ? 'Bật micro' : 'Tắt micro'}><Icon name={voiceMuted ? 'close' : 'mic'} size={20} /></button>
+          <button className="voice-end" onClick={stopVoiceSession}>{voiceStatus === 'error' ? 'Đóng' : 'Kết thúc trò chuyện'}</button>
         </div>
         <div className="voice-disclaimer">Âm thanh từ micro được gửi đến Gemini để tạo phản hồi trực tiếp.</div>
       </div>}
