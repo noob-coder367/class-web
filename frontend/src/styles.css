@@ -319,3 +319,13 @@ body { background: var(--ink); }
 .admin-themed.has-custom-background .landing-shade { background: linear-gradient(90deg, rgba(0,0,0,.58), rgba(0,0,0,.18)); }
 .admin-remove { min-height: 42px; padding: 0 14px; border: 1px solid rgba(255,106,44,.55); border-radius: 9px; color: #ff986f; background: transparent; cursor: pointer; font-size: 11px; font-weight: 700; }
 .admin-remove:hover { background: rgba(255,106,44,.12); }
+
+
+/* Nhận diện thương hiệu 10A4 */
+.brand-mark { display: block; width: 30px; height: 30px; object-fit: contain; border-radius: 50%; transform: none !important; background: #fff; }
+.site-brand .brand-mark { width: 42px; height: 42px; }
+.sidebar .brand-mark { width: 34px; height: 34px; }
+.signin-mark .brand-mark { width: 44px; height: 44px; }
+.avatar-ai .brand-mark { width: 26px; height: 26px; }
+.empty-orb .brand-mark { width: 42px; height: 42px; }
+.voice-orb-core .brand-mark { width: 48px; height: 48px; }
