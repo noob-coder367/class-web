@@ -42,7 +42,7 @@ function Icon({ name, size = 18, stroke = 1.8 }) {
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
-function BrandMark() { return <img className="brand-mark" src="/10a4-logo.webp" alt="Logo 10A4" />; }
+function BrandMark() { return <img className="brand-mark" src="/10a4-logo.jpg" alt="Logo 10A4" />; }
 function Avatar({ role, small = false }) { return role === 'assistant' ? <div className={`avatar avatar-ai ${small ? 'avatar-small' : ''}`}><BrandMark /></div> : <div className={`avatar avatar-user ${small ? 'avatar-small' : ''}`}>10</div>; }
 
 function Sidebar({ activeId, onSelect, query, setQuery, onNewChat, isOpen, onClose, activeView, onViewChange }) {
